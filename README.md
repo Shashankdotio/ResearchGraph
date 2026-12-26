@@ -78,4 +78,4 @@ ResearchGraph is a research exploration aid, not a substitute for reading origin
 
 ## License
 
-The project license will be selected before public reuse is encouraged.
+MIT License
