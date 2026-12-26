@@ -3,9 +3,11 @@ fastapi
 uvicorn[standard]
 pydantic
 pydantic-settings
+python-dotenv
 sqlalchemy
 psycopg[binary]
 pgvector
+alembic
 
 # Document ingestion and retrieval
 python-multipart

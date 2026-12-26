@@ -1,30 +1,38 @@
-import os
-from pathlib import Path
 
 from fastapi import FastAPI
 
 from app.api.papers import router as papers_router
-from app.db import initialize_database
+from app.config import settings
+from app.database import Base, create_database_engine, create_session_factory
 
 
-def create_app(database_path: str | Path | None = None) -> FastAPI:
-    """Create the API application, optionally using a dedicated SQLite database."""
-    resolved_path = Path(
-        database_path or os.getenv("RESEARCHGRAPH_DB_PATH", "researchgraph.db")
-    )
-    initialize_database(resolved_path)
+def create_app(
+    database_url: str | None = None,
+    create_schema: bool = False,
+) -> FastAPI:
+    """Create the ResearchGraph API application."""
+
+    resolved_url = database_url or settings.database_url
+    engine = create_database_engine(resolved_url)
+    session_factory = create_session_factory(engine)
 
     application = FastAPI(
         title="ResearchGraph API",
         description="Research evidence intelligence API",
-        version="0.2.0",
+        version="0.3.0",
     )
-    application.state.database_path = resolved_path
+
+    application.state.engine = engine
+    application.state.session_factory = session_factory
+
+    # Used by isolated tests, not production startup.
+    if create_schema:
+        Base.metadata.create_all(bind=engine)
+
     application.include_router(papers_router)
 
     @application.get("/health", tags=["health"])
     def health_check() -> dict[str, str]:
-        """Basic liveness endpoint for local development and deployment checks."""
         return {"status": "ok"}
 
     return application

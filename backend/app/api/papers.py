@@ -1,67 +1,103 @@
-import json
-import sqlite3
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from collections.abc import Generator
 
-from app.db import get_connection, row_to_paper
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.models.database import PaperRecord
 from app.models.paper import PaperCreate, PaperList, PaperRead
 
 router = APIRouter(prefix="/papers", tags=["papers"])
 
 
-@router.post("", response_model=PaperRead, status_code=status.HTTP_201_CREATED)
-def create_paper(payload: PaperCreate, request: Request) -> PaperRead:
-    """Add a paper's bibliographic metadata to the local catalog."""
-    database_path = request.app.state.database_path
+def get_db(request: Request) -> Generator[Session, None, None]:
+    """Provide a database session for each API request."""
+    db = request.app.state.session_factory()
 
     try:
-        with get_connection(database_path) as connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO papers (
-                    source_id, title, abstract, authors_json,
-                    publication_year, doi, venue, source_url
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    payload.source_id,
-                    payload.title,
-                    payload.abstract,
-                    json.dumps(payload.authors),
-                    payload.publication_year,
-                    payload.doi,
-                    payload.venue,
-                    payload.source_url,
-                ),
-            )
-            row = connection.execute(
-                "SELECT * FROM papers WHERE id = ?", (cursor.lastrowid,)
-            ).fetchone()
-    except sqlite3.IntegrityError as exc:
+        yield db
+    finally:
+        db.close()
+
+
+def serialize_paper(paper: PaperRecord) -> PaperRead:
+    """Convert a SQLAlchemy record into the public API schema."""
+    return PaperRead(
+        id=paper.id,
+        source_id=paper.source_id,
+        title=paper.title,
+        abstract=paper.abstract,
+        authors=paper.authors,
+        publication_year=paper.publication_year,
+        doi=paper.doi,
+        venue=paper.venue,
+        source_url=paper.source_url,
+        created_at=paper.created_at.isoformat(),
+    )
+
+
+@router.post(
+    "",
+    response_model=PaperRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_paper(
+    payload: PaperCreate,
+    db: Session = Depends(get_db),
+) -> PaperRead:
+    """Add a research paper to the catalog."""
+
+    paper = PaperRecord(
+        source_id=payload.source_id,
+        title=payload.title,
+        abstract=payload.abstract,
+        authors=payload.authors,
+        publication_year=payload.publication_year,
+        doi=payload.doi,
+        venue=payload.venue,
+        source_url=payload.source_url,
+    )
+
+    db.add(paper)
+
+    try:
+        db.commit()
+        db.refresh(paper)
+    except IntegrityError as exc:
+        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A paper with this source_id already exists.",
         ) from exc
 
-    return PaperRead(**row_to_paper(row))
+    return serialize_paper(paper)
 
 
 @router.get("", response_model=PaperList)
 def list_papers(
-    request: Request,
+    db: Session = Depends(get_db),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> PaperList:
-    """Return papers in stable insertion order with pagination."""
-    with get_connection(request.app.state.database_path) as connection:
-        total = connection.execute("SELECT COUNT(*) FROM papers").fetchone()[0]
-        rows = connection.execute(
-            "SELECT * FROM papers ORDER BY id LIMIT ? OFFSET ?", (limit, offset)
-        ).fetchall()
+    """Return papers with pagination."""
+
+    total = db.scalar(
+        select(func.count()).select_from(PaperRecord)
+    ) or 0
+
+    statement = (
+        select(PaperRecord)
+        .order_by(PaperRecord.id)
+        .limit(limit)
+        .offset(offset)
+    )
+
+    papers = db.scalars(statement).all()
 
     return PaperList(
-        items=[PaperRead(**row_to_paper(row)) for row in rows],
+        items=[serialize_paper(paper) for paper in papers],
         total=total,
         limit=limit,
         offset=offset,
@@ -69,17 +105,18 @@ def list_papers(
 
 
 @router.get("/{paper_id}", response_model=PaperRead)
-def get_paper(paper_id: int, request: Request) -> PaperRead:
-    """Fetch one paper by its internal catalog ID."""
-    with get_connection(request.app.state.database_path) as connection:
-        row = connection.execute(
-            "SELECT * FROM papers WHERE id = ?", (paper_id,)
-        ).fetchone()
+def get_paper(
+    paper_id: int,
+    db: Session = Depends(get_db),
+) -> PaperRead:
+    """Fetch a paper by its internal catalog ID."""
 
-    if row is None:
+    paper = db.get(PaperRecord, paper_id)
+
+    if paper is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Paper not found.",
         )
 
-    return PaperRead(**row_to_paper(row))
+    return serialize_paper(paper)
