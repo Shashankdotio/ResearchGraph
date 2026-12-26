@@ -1,0 +1,6 @@
+# Data engineering / orchestration tools.
+# Airflow is intentionally installed separately using its official
+# constraints file for the selected Python and Airflow versions.
+dbt-core
+dbt-duckdb
+duckdb
