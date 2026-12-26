@@ -1,0 +1,7 @@
+# Install after the API and database foundation is working.
+# These packages can be large; choose model sizes that fit your machine.
+pymupdf
+rank-bm25
+sentence-transformers
+langgraph
+mcp
