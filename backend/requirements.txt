@@ -1,13 +1,31 @@
+# Core API and persistence
 fastapi
 uvicorn[standard]
 pydantic
 pydantic-settings
+sqlalchemy
+psycopg[binary]
+pgvector
+
+# Document ingestion and retrieval
 python-multipart
 pymupdf
 rank-bm25
 sentence-transformers
-faiss-cpu
-networkx
-sqlalchemy
+
+# Graph and agent/tool workflows
+neo4j
+langgraph
+mcp
+
+# Evaluation and tests
 pytest
 httpx
+ragas
+deepeval
+
+# Observability
+langfuse
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-instrumentation-fastapi
