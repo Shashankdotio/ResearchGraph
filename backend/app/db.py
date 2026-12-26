@@ -1,14 +1,23 @@
 import json
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 
-def get_connection(database_path: str | Path) -> sqlite3.Connection:
-    """Open a SQLite connection that returns rows by column name."""
+@contextmanager
+def get_connection(database_path: str | Path) -> Iterator[sqlite3.Connection]:
+    """Open and reliably close a SQLite connection."""
     connection = sqlite3.connect(str(database_path))
     connection.row_factory = sqlite3.Row
-    return connection
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def initialize_database(database_path: str | Path) -> None:
