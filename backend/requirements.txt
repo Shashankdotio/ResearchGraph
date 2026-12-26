@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+python-multipart
+pymupdf
+rank-bm25
+sentence-transformers
+faiss-cpu
+networkx
+sqlalchemy
+pytest
+httpx
