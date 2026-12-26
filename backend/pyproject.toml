@@ -1,0 +1,9 @@
+[project]
+name = "researchgraph-api"
+version = "0.1.0"
+description = "Research evidence intelligence API"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
