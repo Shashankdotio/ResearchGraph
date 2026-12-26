@@ -41,7 +41,7 @@ The stack is modular. We will implement it in stages rather than install and ope
 
 ## Free-first development
 
-The project budget is **$0**. We will use open-source software, local development, public metadata APIs, and free service tiers only where their limits are acceptable.
+We will use open-source software, local development, public metadata APIs, and free service tiers only where their limits are acceptable.
 
 - Run PostgreSQL/pgvector, Neo4j, and supporting services locally with Docker Compose.
 - Use open-source embedding and reranking models locally; model size will be chosen to fit available hardware.
