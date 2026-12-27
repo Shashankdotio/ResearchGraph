@@ -57,10 +57,11 @@ def create_paper(
     )
 
     db.add(paper)
-    # Every catalog paper receives a pending source-review ledger row.
-    paper.source_review = PaperSourceReview()
 
     try:
+        db.flush()
+        # Every catalog paper receives a pending source-review ledger row.
+        db.add(PaperSourceReview(paper_id=paper.id))
         db.commit()
         db.refresh(paper)
     except IntegrityError as exc:
