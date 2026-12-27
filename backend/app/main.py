@@ -4,6 +4,7 @@ from app.api.search import router as search_router
 from app.api.documents import router as documents_router
 from app.api.ingestion import router as ingestion_router
 from app.api.papers import router as papers_router
+from app.api.source_reviews import router as source_reviews_router
 from app.config import settings
 from app.database import (
     Base,
@@ -36,6 +37,7 @@ def create_app(
     application.include_router(papers_router)
     application.include_router(ingestion_router)
     application.include_router(documents_router)
+    application.include_router(source_reviews_router)
 
     # Used by isolated tests, not production startup.
     if create_schema:
