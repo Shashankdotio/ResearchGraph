@@ -1,12 +1,18 @@
-from app.api.dependencies import get_db
+import logging
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_db
+from app.config import PROJECT_ROOT
 from app.models.database import PaperRecord
+from app.models.document import PaperDocument
 from app.models.paper import PaperCreate, PaperList, PaperRead
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/papers", tags=["papers"])
 
@@ -109,3 +115,58 @@ def get_paper(
         )
 
     return serialize_paper(paper)
+
+@router.delete(
+    "/{paper_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_paper(
+    paper_id: int,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Delete a paper and its associated documents."""
+
+    paper = db.get(PaperRecord, paper_id)
+
+    if paper is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Paper not found.",
+        )
+
+    # Collect associated PDF paths before deleting database records.
+    documents = db.scalars(
+        select(PaperDocument).where(
+            PaperDocument.paper_id == paper_id
+        )
+    ).all()
+
+    pdf_paths = [
+        PROJECT_ROOT / document.storage_path
+        for document in documents
+    ]
+
+    # PostgreSQL foreign-key cascades delete documents and chunks.
+    db.delete(paper)
+    db.commit()
+
+    # Remove physical PDF files after the database transaction succeeds.
+    storage_root = (
+        PROJECT_ROOT / "backend" / "storage" / "papers"
+    ).resolve()
+
+    for pdf_path in pdf_paths:
+        try:
+            resolved_path = pdf_path.resolve()
+
+            # Only delete files inside ResearchGraph's PDF storage folder.
+            if resolved_path.is_relative_to(storage_root):
+                resolved_path.unlink(missing_ok=True)
+
+        except OSError:
+            logger.exception(
+                "Could not remove PDF file: %s",
+                pdf_path,
+            )
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
