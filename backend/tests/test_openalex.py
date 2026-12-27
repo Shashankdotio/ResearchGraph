@@ -1,4 +1,3 @@
-
 from app.services.openalex import (
     OpenAlexClient,
     classify_openalex_works,
@@ -93,7 +92,7 @@ def test_search_works_rejects_invalid_page_size():
         assert str(error) == "per_page must be between 1 and 100."
 
 
-def test_search_works_with_mocked_api(monkeypatch):
+def test_search_works_with_mocked_api(monkeypatch, tmp_path):
     from app.services import openalex
 
     mock_response = {
@@ -125,7 +124,7 @@ def test_search_works_with_mocked_api(monkeypatch):
 
     monkeypatch.setattr(openalex.httpx, "get", mock_get)
 
-    client = OpenAlexClient()
+    client = OpenAlexClient(api_key="", cache_dir=tmp_path)
     papers = client.search_works("AI research", per_page=5)
 
     assert len(papers) == 1
@@ -133,6 +132,7 @@ def test_search_works_with_mocked_api(monkeypatch):
     assert papers[0].title == "Testing ResearchGraph"
     assert captured["params"]["search"] == "AI research"
     assert captured["params"]["per-page"] == 5
+    assert "api_key" not in captured["params"]
 
 
 def test_normalize_openalex_work_with_access_metadata():
@@ -204,7 +204,7 @@ def test_normalize_openalex_work_with_missing_pdf_location():
     assert result.access.landing_page_url == "https://example.org/paper"
 
 
-def test_search_works_with_access_uses_mocked_api(monkeypatch):
+def test_search_works_with_access_uses_mocked_api(monkeypatch, tmp_path):
     from app.services import openalex
 
     mock_response = {
@@ -236,7 +236,7 @@ def test_search_works_with_access_uses_mocked_api(monkeypatch):
 
     monkeypatch.setattr(openalex.httpx, "get", mock_get)
 
-    client = OpenAlexClient()
+    client = OpenAlexClient(api_key="", cache_dir=tmp_path)
     results = client.search_works_with_access(
         "wearable sensors",
         per_page=5,
@@ -246,6 +246,82 @@ def test_search_works_with_access_uses_mocked_api(monkeypatch):
     assert results[0].paper.title == "Open Access Research"
     assert results[0].access.is_oa is True
     assert results[0].access.pdf_url == "https://example.org/research.pdf"
+
+
+def test_openalex_api_key_is_sent_and_response_is_cached(monkeypatch, tmp_path):
+    from app.services import openalex
+
+    mock_response = {
+        "results": [
+            {
+                "id": "https://openalex.org/W777",
+                "title": "Cached Research Paper",
+            }
+        ]
+    }
+    calls = []
+
+    class MockResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return mock_response
+
+    def mock_get(url, params, timeout, headers):
+        calls.append(params.copy())
+        return MockResponse()
+
+    monkeypatch.setattr(openalex.httpx, "get", mock_get)
+
+    client = OpenAlexClient(
+        api_key="test-key-do-not-use",
+        cache_dir=tmp_path,
+    )
+
+    first = client.search_works("research graph caching", per_page=3)
+    second = client.search_works("research graph caching", per_page=3)
+
+    assert len(first) == 1
+    assert len(second) == 1
+    assert first[0].source_id == "openalex:W777"
+    assert len(calls) == 1
+    assert calls[0]["api_key"] == "test-key-do-not-use"
+
+    cache_files = list(tmp_path.glob("*.json"))
+    assert len(cache_files) == 1
+    cached_text = cache_files[0].read_text(encoding="utf-8")
+    assert "test-key-do-not-use" not in cached_text
+
+
+def test_openalex_cache_can_be_disabled(monkeypatch, tmp_path):
+    from app.services import openalex
+
+    calls = []
+
+    class MockResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"results": []}
+
+    def mock_get(url, params, timeout, headers):
+        calls.append(params)
+        return MockResponse()
+
+    monkeypatch.setattr(openalex.httpx, "get", mock_get)
+
+    client = OpenAlexClient(
+        api_key="",
+        cache_dir=tmp_path,
+        cache_ttl_seconds=0,
+    )
+    client.search_works("uncached query")
+    client.search_works("uncached query")
+
+    assert len(calls) == 2
+    assert list(tmp_path.glob("*.json")) == []
 
 
 def test_classify_openalex_works():
