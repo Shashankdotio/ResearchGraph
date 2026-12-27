@@ -8,6 +8,7 @@ from app.config import settings
 from app.database import Base
 from app.models.database import PaperRecord
 from app.models.document import PaperDocument, PaperChunk
+from app.models.source_verification import PaperSourceReview
 config = context.config
 
 if config.config_file_name is not None:
