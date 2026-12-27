@@ -1,13 +1,20 @@
-
+import hashlib
+import json
+import os
+import tempfile
+import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
 
+from app.config import PROJECT_ROOT, settings
 from app.models.paper import PaperCreate
 
 
 OPENALEX_API_URL = "https://api.openalex.org/works"
+DEFAULT_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
 
 SELECT_FIELDS = ",".join(
     [
@@ -154,14 +161,127 @@ def classify_openalex_works(
 
 
 class OpenAlexClient:
-    """Client for retrieving research metadata from OpenAlex."""
+    """OpenAlex metadata client with an optional API key and disk cache.
+
+    Search responses are cached locally for seven days by default. The API key
+    is sent only as a request parameter; it is never written to the cache.
+    """
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        cache_dir: Path | str | None = None,
+        cache_ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
+    ) -> None:
+        if cache_ttl_seconds < 0:
+            raise ValueError("cache_ttl_seconds cannot be negative.")
+
+        self.api_key = (
+            api_key if api_key is not None else settings.openalex_api_key
+        )
+        self.cache_dir = (
+            Path(cache_dir)
+            if cache_dir is not None
+            else PROJECT_ROOT / "data" / "openalex_cache"
+        )
+        self.cache_ttl_seconds = cache_ttl_seconds
+
+    def _cache_path(self, query: str, per_page: int) -> Path:
+        """Build a deterministic cache filename without exposing the query."""
+
+        cache_identity = json.dumps(
+            {
+                "query": query,
+                "per_page": per_page,
+                "select": SELECT_FIELDS,
+            },
+            sort_keys=True,
+        )
+        cache_hash = hashlib.sha256(
+            cache_identity.encode("utf-8")
+        ).hexdigest()
+        return self.cache_dir / f"{cache_hash}.json"
+
+    def _read_cache(self, cache_path: Path) -> list[dict[str, Any]] | None:
+        """Return valid, unexpired cached records, if available."""
+
+        if self.cache_ttl_seconds == 0:
+            return None
+
+        try:
+            payload = json.loads(cache_path.read_text(encoding="utf-8"))
+            fetched_at = float(payload["fetched_at"])
+            results = payload["results"]
+
+            if time.time() - fetched_at > self.cache_ttl_seconds:
+                cache_path.unlink(missing_ok=True)
+                return None
+
+            if not isinstance(results, list):
+                cache_path.unlink(missing_ok=True)
+                return None
+
+            return [
+                item
+                for item in results
+                if isinstance(item, dict)
+                and item.get("id")
+                and item.get("title")
+            ]
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            # A broken cache must not prevent a fresh API request.
+            try:
+                cache_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return None
+
+    def _write_cache(
+        self,
+        cache_path: Path,
+        works: list[dict[str, Any]],
+    ) -> None:
+        """Persist API results atomically; cache failures are non-fatal."""
+
+        if self.cache_ttl_seconds == 0:
+            return
+
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = json.dumps(
+                {"fetched_at": time.time(), "results": works},
+                ensure_ascii=False,
+            )
+
+            temporary_path = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=cache_path.parent,
+                    prefix=f"{cache_path.stem}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as temporary_file:
+                    temporary_file.write(payload)
+                    temporary_path = Path(temporary_file.name)
+
+                os.replace(temporary_path, cache_path)
+            finally:
+                if temporary_path is not None:
+                    temporary_path.unlink(missing_ok=True)
+        except OSError:
+            # Search should still succeed if local caching is unavailable.
+            return
 
     def _fetch_works(
         self,
         query: str,
         per_page: int,
     ) -> list[dict[str, Any]]:
-        """Fetch raw work records from OpenAlex."""
+        """Fetch raw work records, using the local cache when possible."""
 
         if not query.strip():
             raise ValueError("Search query cannot be empty.")
@@ -169,11 +289,20 @@ class OpenAlexClient:
         if not 1 <= per_page <= 100:
             raise ValueError("per_page must be between 1 and 100.")
 
-        params = {
+        cache_path = self._cache_path(query, per_page)
+        cached_works = self._read_cache(cache_path)
+
+        if cached_works is not None:
+            return cached_works
+
+        params: dict[str, Any] = {
             "search": query,
             "per-page": per_page,
             "select": SELECT_FIELDS,
         }
+
+        if self.api_key:
+            params["api_key"] = self.api_key
 
         response = httpx.get(
             OPENALEX_API_URL,
@@ -187,12 +316,15 @@ class OpenAlexClient:
         response.raise_for_status()
 
         payload = response.json()
-
-        return [
+        works = [
             work
             for work in payload.get("results", [])
             if work.get("id") and work.get("title")
         ]
+
+        self._write_cache(cache_path, works)
+
+        return works
 
     def search_works(
         self,
