@@ -1,6 +1,8 @@
 
 from app.services.openalex import (
     OpenAlexClient,
+    classify_openalex_works,
+    normalize_openalex_work,
     normalize_work,
     reconstruct_abstract,
 )
@@ -31,12 +33,8 @@ def test_normalize_work():
         "title": "A Research Paper",
         "publication_year": 2025,
         "authorships": [
-            {
-                "author": {"display_name": "Jane Smith"}
-            },
-            {
-                "author": {"display_name": "John Doe"}
-            },
+            {"author": {"display_name": "Jane Smith"}},
+            {"author": {"display_name": "John Doe"}},
         ],
         "primary_location": {
             "source": {"display_name": "Research Journal"}
@@ -135,3 +133,203 @@ def test_search_works_with_mocked_api(monkeypatch):
     assert papers[0].title == "Testing ResearchGraph"
     assert captured["params"]["search"] == "AI research"
     assert captured["params"]["per-page"] == 5
+
+
+def test_normalize_openalex_work_with_access_metadata():
+    work = {
+        "id": "https://openalex.org/W123",
+        "title": "Open Research Paper",
+        "open_access": {
+            "is_oa": True,
+            "oa_status": "gold",
+        },
+        "best_oa_location": {
+            "pdf_url": "https://example.org/paper.pdf",
+            "landing_page_url": "https://example.org/paper",
+            "license": "cc-by",
+            "version": "publishedVersion",
+            "source": {
+                "display_name": "Example Repository"
+            },
+        },
+    }
+
+    result = normalize_openalex_work(work)
+
+    assert result.paper.source_id == "openalex:W123"
+    assert result.paper.title == "Open Research Paper"
+    assert result.access.is_oa is True
+    assert result.access.oa_status == "gold"
+    assert result.access.pdf_url == "https://example.org/paper.pdf"
+    assert result.access.landing_page_url == "https://example.org/paper"
+    assert result.access.license == "cc-by"
+    assert result.access.version == "publishedVersion"
+    assert result.access.repository == "Example Repository"
+
+
+def test_normalize_openalex_work_without_access_metadata():
+    work = {
+        "id": "https://openalex.org/W456",
+        "title": "Paper Without Access Information",
+    }
+
+    result = normalize_openalex_work(work)
+
+    assert result.paper.source_id == "openalex:W456"
+    assert result.access.is_oa is None
+    assert result.access.oa_status is None
+    assert result.access.pdf_url is None
+    assert result.access.license is None
+    assert result.access.repository is None
+
+
+def test_normalize_openalex_work_with_missing_pdf_location():
+    work = {
+        "id": "https://openalex.org/W789",
+        "title": "Open Access Without PDF URL",
+        "open_access": {
+            "is_oa": True,
+            "oa_status": "green",
+        },
+        "best_oa_location": {
+            "landing_page_url": "https://example.org/paper",
+            "license": None,
+        },
+    }
+
+    result = normalize_openalex_work(work)
+
+    assert result.access.is_oa is True
+    assert result.access.pdf_url is None
+    assert result.access.landing_page_url == "https://example.org/paper"
+
+
+def test_search_works_with_access_uses_mocked_api(monkeypatch):
+    from app.services import openalex
+
+    mock_response = {
+        "results": [
+            {
+                "id": "https://openalex.org/W999",
+                "title": "Open Access Research",
+                "open_access": {
+                    "is_oa": True,
+                    "oa_status": "green",
+                },
+                "best_oa_location": {
+                    "pdf_url": "https://example.org/research.pdf",
+                    "license": "cc-by",
+                },
+            }
+        ]
+    }
+
+    class MockResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return mock_response
+
+    def mock_get(url, params, timeout, headers):
+        return MockResponse()
+
+    monkeypatch.setattr(openalex.httpx, "get", mock_get)
+
+    client = OpenAlexClient()
+    results = client.search_works_with_access(
+        "wearable sensors",
+        per_page=5,
+    )
+
+    assert len(results) == 1
+    assert results[0].paper.title == "Open Access Research"
+    assert results[0].access.is_oa is True
+    assert results[0].access.pdf_url == "https://example.org/research.pdf"
+
+
+def test_classify_openalex_works():
+    works = [
+        normalize_openalex_work({
+            "id": "https://openalex.org/W1",
+            "title": "OA Paper With PDF",
+            "open_access": {"is_oa": True},
+            "best_oa_location": {
+                "pdf_url": "https://example.org/one.pdf"
+            },
+        }),
+        normalize_openalex_work({
+            "id": "https://openalex.org/W2",
+            "title": "OA Paper Without PDF",
+            "open_access": {"is_oa": True},
+        }),
+        normalize_openalex_work({
+            "id": "https://openalex.org/W3",
+            "title": "Closed Access Paper",
+            "open_access": {"is_oa": False},
+        }),
+        normalize_openalex_work({
+            "id": "https://openalex.org/W4",
+            "title": "Unknown Access Paper",
+        }),
+    ]
+
+    result = classify_openalex_works(works)
+
+    assert len(result["oa_with_pdf"]) == 1
+    assert len(result["oa_without_pdf"]) == 1
+    assert len(result["not_oa"]) == 1
+    assert len(result["unknown_access"]) == 1
+
+    assert result["oa_with_pdf"][0].paper.title == "OA Paper With PDF"
+
+
+def test_classify_openalex_works_with_empty_list():
+    result = classify_openalex_works([])
+
+    assert result == {
+        "oa_with_pdf": [],
+        "oa_without_pdf": [],
+        "not_oa": [],
+        "unknown_access": [],
+    }
+
+
+def test_search_pdf_candidates_filters_results(monkeypatch):
+    from app.services import openalex
+
+    mock_works = [
+        normalize_openalex_work({
+            "id": "https://openalex.org/W1",
+            "title": "Downloadable OA Paper",
+            "open_access": {"is_oa": True},
+            "best_oa_location": {
+                "pdf_url": "https://example.org/paper.pdf"
+            },
+        }),
+        normalize_openalex_work({
+            "id": "https://openalex.org/W2",
+            "title": "OA Without PDF",
+            "open_access": {"is_oa": True},
+        }),
+        normalize_openalex_work({
+            "id": "https://openalex.org/W3",
+            "title": "Closed Paper",
+            "open_access": {"is_oa": False},
+        }),
+    ]
+
+    monkeypatch.setattr(
+        openalex.OpenAlexClient,
+        "search_works_with_access",
+        lambda self, query, per_page: mock_works,
+    )
+
+    client = OpenAlexClient()
+    candidates = client.search_pdf_candidates(
+        "transformers",
+        per_page=5,
+    )
+
+    assert len(candidates) == 1
+    assert candidates[0].paper.title == "Downloadable OA Paper"

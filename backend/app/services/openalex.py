@@ -1,4 +1,5 @@
 
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -17,8 +18,31 @@ SELECT_FIELDS = ",".join(
         "authorships",
         "primary_location",
         "abstract_inverted_index",
+        "open_access",
+        "best_oa_location",
     ]
 )
+
+
+@dataclass
+class OpenAccessMetadata:
+    """Open-access and full-text location metadata for a paper."""
+
+    is_oa: bool | None
+    oa_status: str | None
+    pdf_url: str | None
+    landing_page_url: str | None
+    license: str | None
+    version: str | None
+    repository: str | None
+
+
+@dataclass
+class OpenAlexWork:
+    """A research paper and its associated access metadata."""
+
+    paper: PaperCreate
+    access: OpenAccessMetadata
 
 
 def reconstruct_abstract(
@@ -74,14 +98,70 @@ def normalize_work(work: dict[str, Any]) -> PaperCreate:
     )
 
 
+def normalize_openalex_work(work: dict[str, Any]) -> OpenAlexWork:
+    """Normalize paper metadata and open-access information."""
+
+    paper = normalize_work(work)
+
+    open_access = work.get("open_access") or {}
+    location = work.get("best_oa_location") or {}
+    source = location.get("source") or {}
+
+    access = OpenAccessMetadata(
+        is_oa=open_access.get("is_oa"),
+        oa_status=open_access.get("oa_status"),
+        pdf_url=location.get("pdf_url"),
+        landing_page_url=location.get("landing_page_url"),
+        license=location.get("license"),
+        version=location.get("version"),
+        repository=source.get("display_name"),
+    )
+
+    return OpenAlexWork(
+        paper=paper,
+        access=access,
+    )
+
+
+def classify_openalex_works(
+    works: list[OpenAlexWork],
+) -> dict[str, list[OpenAlexWork]]:
+    """Group discovered papers by their open-access availability."""
+
+    classified = {
+        "oa_with_pdf": [],
+        "oa_without_pdf": [],
+        "not_oa": [],
+        "unknown_access": [],
+    }
+
+    for work in works:
+        access = work.access
+
+        if access.is_oa is True:
+            if access.pdf_url:
+                classified["oa_with_pdf"].append(work)
+            else:
+                classified["oa_without_pdf"].append(work)
+
+        elif access.is_oa is False:
+            classified["not_oa"].append(work)
+
+        else:
+            classified["unknown_access"].append(work)
+
+    return classified
+
+
 class OpenAlexClient:
     """Client for retrieving research metadata from OpenAlex."""
 
-    def search_works(
+    def _fetch_works(
         self,
         query: str,
-        per_page: int = 10,
-    ) -> list[PaperCreate]:
+        per_page: int,
+    ) -> list[dict[str, Any]]:
+        """Fetch raw work records from OpenAlex."""
 
         if not query.strip():
             raise ValueError("Search query cannot be empty.")
@@ -109,7 +189,51 @@ class OpenAlexClient:
         payload = response.json()
 
         return [
-            normalize_work(work)
+            work
             for work in payload.get("results", [])
             if work.get("id") and work.get("title")
         ]
+
+    def search_works(
+        self,
+        query: str,
+        per_page: int = 10,
+    ) -> list[PaperCreate]:
+        """Search works and return paper metadata only."""
+
+        works = self._fetch_works(query, per_page)
+
+        return [
+            normalize_work(work)
+            for work in works
+        ]
+
+    def search_works_with_access(
+        self,
+        query: str,
+        per_page: int = 10,
+    ) -> list[OpenAlexWork]:
+        """Search works and return paper plus access metadata."""
+
+        works = self._fetch_works(query, per_page)
+
+        return [
+            normalize_openalex_work(work)
+            for work in works
+        ]
+
+    def search_pdf_candidates(
+        self,
+        query: str,
+        per_page: int = 10,
+    ) -> list[OpenAlexWork]:
+        """Return papers marked OA that have a PDF URL.
+
+        A PDF URL does not independently establish redistribution rights.
+        License information must be reviewed separately.
+        """
+
+        works = self.search_works_with_access(query, per_page)
+        classified = classify_openalex_works(works)
+
+        return classified["oa_with_pdf"]
