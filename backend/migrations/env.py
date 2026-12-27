@@ -6,8 +6,8 @@ from sqlalchemy import engine_from_config, pool
 
 from app.config import settings
 from app.database import Base
-from app.models.database import PaperRecord  # Register the Paper model
-
+from app.models.database import PaperRecord
+from app.models.document import PaperDocument, PaperChunk
 config = context.config
 
 if config.config_file_name is not None:

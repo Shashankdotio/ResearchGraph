@@ -10,10 +10,10 @@ pgvector
 alembic
 
 # Document ingestion and retrieval
-python-multipart
-pymupdf
 rank-bm25
 sentence-transformers
+PyMuPDF==2.3
+python-multipart
 
 # Graph and agent/tool workflows
 neo4j

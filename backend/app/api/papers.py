@@ -5,7 +5,6 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_db
 from app.models.database import PaperRecord
 from app.models.paper import PaperCreate, PaperList, PaperRead
 

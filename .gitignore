@@ -46,3 +46,6 @@ pnpm-debug.log*
 .vscode/
 *.swp
 *.swo
+
+# Uploaded research PDFs
+backend/storage/
