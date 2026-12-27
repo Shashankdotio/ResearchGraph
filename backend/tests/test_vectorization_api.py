@@ -45,6 +45,26 @@ def create_test_document(client):
     assert paper_response.status_code == 201
     paper_id = paper_response.json()["id"]
 
+    # PDF ingestion now requires explicit source and rights approval.
+    review_response = client.put(
+        f"/papers/{paper_id}/source-review",
+        json={
+            "source_status": "verified",
+            "publisher_url": "https://publisher.example/article",
+            "verified_pdf_url": "https://publisher.example/article.pdf",
+            "publication_version": "Version of Record",
+            "source_evidence_notes": "Test fixture source review.",
+            "rights_status": "approved",
+            "license_name": "CC BY 4.0",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+            "rights_evidence_notes": "Test fixture rights review.",
+            "download_approved": True,
+            "redistribution_approved": False,
+            "reviewed_by": "Automated test",
+        },
+    )
+    assert review_response.status_code == 200
+
     upload_response = client.post(
         f"/papers/{paper_id}/documents",
         files={
