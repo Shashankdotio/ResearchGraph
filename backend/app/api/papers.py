@@ -1,25 +1,15 @@
+from app.api.dependencies import get_db
 
-from collections.abc import Generator
-
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_db
 from app.models.database import PaperRecord
 from app.models.paper import PaperCreate, PaperList, PaperRead
 
 router = APIRouter(prefix="/papers", tags=["papers"])
-
-
-def get_db(request: Request) -> Generator[Session, None, None]:
-    """Provide a database session for each API request."""
-    db = request.app.state.session_factory()
-
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 def serialize_paper(paper: PaperRecord) -> PaperRead:

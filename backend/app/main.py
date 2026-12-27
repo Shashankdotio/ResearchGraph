@@ -1,4 +1,5 @@
 
+from app.api.ingestion import router as ingestion_router
 from fastapi import FastAPI
 
 from app.api.papers import router as papers_router
@@ -30,6 +31,7 @@ def create_app(
         Base.metadata.create_all(bind=engine)
 
     application.include_router(papers_router)
+    application.include_router(ingestion_router)
 
     @application.get("/health", tags=["health"])
     def health_check() -> dict[str, str]:
