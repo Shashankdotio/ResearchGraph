@@ -10,6 +10,7 @@ from app.api.dependencies import get_db
 from app.config import PROJECT_ROOT
 from app.models.database import PaperRecord
 from app.models.document import PaperDocument
+from app.models.source_verification import PaperSourceReview
 from app.models.paper import PaperCreate, PaperList, PaperRead
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,8 @@ def create_paper(
     )
 
     db.add(paper)
+    # Every catalog paper receives a pending source-review ledger row.
+    paper.source_review = PaperSourceReview()
 
     try:
         db.commit()
