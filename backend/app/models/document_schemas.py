@@ -17,6 +17,8 @@ class DocumentUploadResponse(BaseModel):
     page_count: int
     chunk_count: int
     created_at: datetime
+    source_url: str | None = None
+    downloaded_at: datetime | None = None
 
 class EmbeddingResponse(BaseModel):
     document_id: int
