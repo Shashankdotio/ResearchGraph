@@ -183,3 +183,103 @@ def test_pipeline_respects_custom_page_size(tmp_path):
     )
 
     assert client.calls == [(query, 25)]
+
+
+def test_pipeline_exports_rights_manifest(tmp_path):
+    query = "transformer research"
+
+    paper = make_work(
+        "W1",
+        "Attention Is All You Need",
+        "10.1234/attention",
+    )
+
+    client = MockOpenAlexClient({
+        query: [paper],
+    })
+
+    catalog_path = tmp_path / "catalog.json"
+    manifest_path = tmp_path / "manifest.json"
+
+    candidates = run_corpus_discovery(
+        client=client,
+        output_path=catalog_path,
+        topic_queries={"transformers": query},
+        manifest_output_path=manifest_path,
+    )
+
+    assert len(candidates) == 1
+    assert catalog_path.exists()
+    assert manifest_path.exists()
+
+    manifest = json.loads(
+        manifest_path.read_text(encoding="utf-8")
+    )
+
+    assert manifest["schema_version"] == 1
+    assert len(manifest["entries"]) == 1
+
+    entry = manifest["entries"][0]
+
+    assert entry["paper_id"] == "openalex:W1"
+    assert entry["title"] == "Attention Is All You Need"
+    assert entry["license"]["license_type"] == "creative_commons"
+
+
+def test_pipeline_manifest_permissions_are_disabled_by_default(
+    tmp_path,
+):
+    query = "transformer research"
+
+    paper = make_work(
+        "W1",
+        "Attention Is All You Need",
+        "10.1234/attention",
+    )
+
+    client = MockOpenAlexClient({
+        query: [paper],
+    })
+
+    manifest_path = tmp_path / "manifest.json"
+
+    run_corpus_discovery(
+        client=client,
+        output_path=tmp_path / "catalog.json",
+        topic_queries={"transformers": query},
+        manifest_output_path=manifest_path,
+    )
+
+    manifest = json.loads(
+        manifest_path.read_text(encoding="utf-8")
+    )
+
+    entry = manifest["entries"][0]
+
+    assert entry["rights_review_status"] == "pending"
+    assert entry["download_approved"] is False
+    assert entry["redistribution_approved"] is False
+
+
+def test_pipeline_exports_empty_rights_manifest(tmp_path):
+    query = "wearable sensors"
+
+    client = MockOpenAlexClient({
+        query: [],
+    })
+
+    manifest_path = tmp_path / "manifest.json"
+
+    run_corpus_discovery(
+        client=client,
+        output_path=tmp_path / "catalog.json",
+        topic_queries={"wearables": query},
+        manifest_output_path=manifest_path,
+    )
+
+    manifest = json.loads(
+        manifest_path.read_text(encoding="utf-8")
+    )
+
+    assert manifest["schema_version"] == 1
+    assert manifest["entries"] == []
