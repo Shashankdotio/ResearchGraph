@@ -15,10 +15,10 @@ CURATED_PAPERS: dict[str, dict[str, Any]] = {
         "reason": "Applies Transformer attention and temporal pooling to energy time-series signals; reports UK-DALE, REDD, and REFIT datasets.",
         "priority": "high",
     },
-    "openalex:W4417024874": {
-        "topics": ["transformers_attention", "sequence_models", "time_series"],
-        "reason": "Directly compares LSTM, GRU, attention, and Transformer models for time-series prediction using MSE and RMSE.",
-        "priority": "medium",
+    "openalex:W4410998689": {
+        "topics": ["time_series"],
+        "reason": "2025 ACM Computing Surveys tutorial/review of graph deep learning and spatiotemporal graph neural networks for multivariate time-series forecasting.",
+        "priority": "high",
     },
     "openalex:W7134200526": {
         "topics": ["transformers_attention"],
