@@ -45,7 +45,6 @@ class PaperSourceReview(Base):
         ForeignKey("papers.id", ondelete="CASCADE"),
         nullable=False,
         unique=True,
-        index=True,
     )
 
     source_status: Mapped[str] = mapped_column(
