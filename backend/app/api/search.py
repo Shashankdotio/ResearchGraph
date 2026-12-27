@@ -10,6 +10,14 @@ from app.models.search import (
 )
 from app.services.semantic_search import search_similar_chunks
 
+from app.models.search import (
+    HybridSearchRequest,
+    HybridSearchResponse,
+    HybridSearchResultItem,
+)
+from app.services.hybrid_search import search_hybrid_chunks
+from app.services.reranking import rerank_results
+
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -65,4 +73,51 @@ def semantic_search(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Semantic search failed.",
+        ) from exc
+
+
+@router.post("/hybrid", response_model=HybridSearchResponse)
+def hybrid_search(
+    request: HybridSearchRequest,
+    db: Session = Depends(get_db),
+):
+    try:
+        candidates = search_hybrid_chunks(
+            db=db,
+            query=request.query,
+            limit=request.candidate_limit,
+            candidate_limit=request.candidate_limit,
+        )
+
+        reranked = rerank_results(
+            query=request.query,
+            results=candidates,
+            limit=request.limit,
+        )
+
+        return HybridSearchResponse(
+            query=request.query,
+            total=len(reranked),
+            results=[
+                HybridSearchResultItem(
+                    chunk_id=result.chunk_id,
+                    paper_id=result.paper_id,
+                    paper_title=result.paper_title,
+                    document_id=result.document_id,
+                    page_number=result.page_number,
+                    chunk_index=result.chunk_index,
+                    text=result.text,
+                    rrf_score=result.rrf_score,
+                    semantic_rank=result.semantic_rank,
+                    keyword_rank=result.keyword_rank,
+                    reranker_score=result.reranker_score,
+                )
+                for result in reranked
+            ],
+        )
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
         ) from exc

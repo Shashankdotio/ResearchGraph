@@ -1,0 +1,23 @@
+
+[
+  {
+    "query": "How does self-attention work in the Transformer?",
+    "relevant_chunk_ids": [8, 9, 16]
+  },
+  {
+    "query": "How does multi-head attention work?",
+    "relevant_chunk_ids": [12, 13, 15]
+  },
+  {
+    "query": "Why does the Transformer use positional encoding?",
+    "relevant_chunk_ids": [19]
+  },
+  {
+    "query": "How is the Transformer encoder different from the decoder?",
+    "relevant_chunk_ids": [10, 11, 16]
+  },
+  {
+    "query": "Why can Transformers process sequences more efficiently than recurrent neural networks?",
+    "relevant_chunk_ids": [6, 7, 8]
+  }
+]
