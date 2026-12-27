@@ -32,6 +32,7 @@ data/processed/
 data/indexes/
 artifacts/
 backend/data/openalex_cache/
+backend/data/discovery/
 
 # Node
 node_modules/
