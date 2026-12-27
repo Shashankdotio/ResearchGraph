@@ -59,13 +59,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("paper_id", name="uq_paper_source_reviews_paper_id"),
     )
-    op.create_index(
-        "ix_paper_source_reviews_paper_id",
-        "paper_source_reviews",
-        ["paper_id"],
-        unique=True,
-    )
-
     # Backfill one pending review row for every paper already in the catalog.
     op.execute(
         """
@@ -76,5 +69,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_paper_source_reviews_paper_id", table_name="paper_source_reviews")
     op.drop_table("paper_source_reviews")
