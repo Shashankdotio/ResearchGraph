@@ -1,7 +1,7 @@
-
 import hashlib
 import shutil
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import select
@@ -37,8 +37,10 @@ def store_pdf(
     paper_id: int,
     file_path: str | Path,
     original_filename: str | None = None,
+    source_url: str | None = None,
+    downloaded_at: datetime | None = None,
 ) -> PaperDocument:
-    """Store a PDF and persist its metadata and extracted chunks."""
+    """Store a PDF, provenance metadata, and extracted page-aware chunks."""
 
     source_path = Path(file_path)
 
@@ -48,16 +50,13 @@ def store_pdf(
     if source_path.suffix.lower() != ".pdf":
         raise ValueError("Only PDF files are supported.")
 
-    # Verify that the paper exists.
     paper = db.get(PaperRecord, paper_id)
     if paper is None:
         raise ValueError(f"Paper with ID {paper_id} does not exist.")
 
-    # Extract PDF text and calculate its hash.
     extracted = extract_pdf(source_path)
     file_hash = calculate_sha256(source_path)
 
-    # Prevent attaching the same PDF to the same paper twice.
     existing = db.scalar(
         select(PaperDocument).where(
             PaperDocument.paper_id == paper_id,
@@ -71,8 +70,6 @@ def store_pdf(
         )
 
     STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-
-    # Never use the original filename as the stored filename.
     stored_filename = f"{uuid.uuid4().hex}.pdf"
     destination = STORAGE_DIR / stored_filename
 
@@ -84,6 +81,8 @@ def store_pdf(
         content_type="application/pdf",
         file_size_bytes=source_path.stat().st_size,
         page_count=extracted.page_count,
+        source_url=source_url,
+        downloaded_at=downloaded_at,
     )
 
     file_saved = False
@@ -91,13 +90,10 @@ def store_pdf(
     try:
         shutil.copy2(source_path, destination)
         file_saved = True
-
         db.add(document)
         db.flush()
 
-        chunks = chunk_pages(extracted.pages)
-
-        for chunk in chunks:
+        for chunk in chunk_pages(extracted.pages):
             db.add(
                 PaperChunk(
                     document_id=document.id,
@@ -111,13 +107,10 @@ def store_pdf(
 
         db.commit()
         db.refresh(document)
-
         return document
 
     except Exception:
         db.rollback()
-
         if file_saved:
             destination.unlink(missing_ok=True)
-
         raise
