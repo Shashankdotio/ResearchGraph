@@ -1,4 +1,4 @@
-
+from pgvector.sqlalchemy import Vector
 from datetime import datetime
 
 from sqlalchemy import (
@@ -122,4 +122,9 @@ class PaperChunk(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+
+    embedding: Mapped[list[float] | None] = mapped_column(
+        Vector(384),
+        nullable=True,
     )

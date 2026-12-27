@@ -14,6 +14,7 @@ rank-bm25
 sentence-transformers
 PyMuPDF==2.3
 python-multipart
+pgvector
 
 # Graph and agent/tool workflows
 neo4j

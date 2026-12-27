@@ -12,14 +12,21 @@ from fastapi import (
 )
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from app.models.document import PaperChunk
+from app.models.document_schemas import EmbeddingResponse
+from app.services.vectorization import embed_document_chunks
 
 from app.api.dependencies import get_db
-from app.models.document import PaperChunk
-from app.models.document_schemas import DocumentUploadResponse
+from app.models.document import PaperChunk, PaperDocument
+from app.models.document_schemas import (
+    DocumentUploadResponse,
+    EmbeddingResponse,
+)
 from app.services.pdf_storage import (
     DuplicateDocumentError,
     store_pdf,
 )
+from app.services.vectorization import embed_document_chunks
 
 router = APIRouter(prefix="/papers", tags=["documents"])
 
@@ -62,7 +69,7 @@ def upload_paper_document(
 
                 if total_size > MAX_UPLOAD_SIZE:
                     raise HTTPException(
-                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                         detail="PDF exceeds the 20 MB upload limit.",
                     )
 
@@ -124,3 +131,39 @@ def upload_paper_document(
             temp_path.unlink(missing_ok=True)
 
         file.file.close()
+
+@router.post(
+    "/{document_id}/embed",
+    response_model=EmbeddingResponse,
+)
+def embed_document(
+    document_id: int,
+    db: Session = Depends(get_db),
+):
+    """Generate and store embeddings for a document's chunks."""
+
+    document = db.get(PaperDocument, document_id)
+
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+    try:
+        embedded_count = embed_document_chunks(
+            db=db,
+            document_id=document_id,
+        )
+
+        return EmbeddingResponse(
+            document_id=document_id,
+            chunks_embedded=embedded_count,
+            message="Document embeddings processed successfully.",
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to generate document embeddings.",
+        ) from exc

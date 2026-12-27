@@ -17,3 +17,8 @@ class DocumentUploadResponse(BaseModel):
     page_count: int
     chunk_count: int
     created_at: datetime
+
+class EmbeddingResponse(BaseModel):
+    document_id: int
+    chunks_embedded: int
+    message: str
