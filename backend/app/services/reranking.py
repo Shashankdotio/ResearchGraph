@@ -1,11 +1,12 @@
 
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
-from sentence_transformers import CrossEncoder
-
-from app.services.embeddings import DEVICE
 from app.services.hybrid_search import HybridSearchResult
+
+if TYPE_CHECKING:
+    from sentence_transformers import CrossEncoder
 
 
 MODEL_NAME = "cross-encoder/ms-marco-MiniLM-L-6-v2"
@@ -27,11 +28,16 @@ class RerankedSearchResult:
 
 
 @lru_cache(maxsize=1)
-def get_reranker() -> CrossEncoder:
+def get_reranker() -> "CrossEncoder":
     """Load and cache the local CrossEncoder model."""
+    import torch
+    from sentence_transformers import CrossEncoder
+
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+
     return CrossEncoder(
         MODEL_NAME,
-        device=DEVICE,
+        device=device,
     )
 
 

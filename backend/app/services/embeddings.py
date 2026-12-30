@@ -1,26 +1,30 @@
 
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
-import torch
-from sentence_transformers import SentenceTransformer
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
 
 
 MODEL_NAME = "BAAI/bge-small-en-v1.5"
 EMBEDDING_DIMENSIONS = 384
 
-DEVICE = (
-    "mps"
-    if torch.backends.mps.is_available()
-    else "cpu"
-)
+
+def _detect_device() -> str:
+    """Return "mps" when Apple's GPU backend is available, else "cpu"."""
+    import torch
+
+    return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
 @lru_cache(maxsize=1)
-def get_embedding_model() -> SentenceTransformer:
+def get_embedding_model() -> "SentenceTransformer":
     """Load and cache the local BGE embedding model."""
+    from sentence_transformers import SentenceTransformer
+
     return SentenceTransformer(
         MODEL_NAME,
-        device=DEVICE,
+        device=_detect_device(),
     )
 
 
