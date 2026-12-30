@@ -189,3 +189,88 @@ def test_embed_document_chunks_returns_zero_for_missing_document(
     finally:
         db.close()
         engine.dispose()
+
+
+def test_embed_document_chunks_propagates_embedding_failure(
+    tmp_path, monkeypatch
+):
+    engine, db = create_test_database(tmp_path)
+
+    try:
+        document = create_test_document(db)
+
+        def failing_embeddings(texts, batch_size=32):
+            raise RuntimeError("Embedding model failed")
+
+        monkeypatch.setattr(
+            vectorization,
+            "generate_passage_embeddings",
+            failing_embeddings,
+        )
+
+        with pytest.raises(RuntimeError, match="Embedding model failed"):
+            vectorization.embed_document_chunks(db, document.id)
+
+        chunks = db.scalars(
+            select(PaperChunk)
+            .where(PaperChunk.document_id == document.id)
+        ).all()
+
+        assert len(chunks) == 2
+        assert all(chunk.embedding is None for chunk in chunks)
+
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_embed_document_chunks_rolls_back_when_commit_fails(
+    tmp_path, monkeypatch
+):
+    engine, db = create_test_database(tmp_path)
+
+    try:
+        document = create_test_document(db)
+
+        def fake_embeddings(texts, batch_size=32):
+            return [[0.1] * 384, [0.2] * 384]
+
+        def failing_commit():
+            # Send the updates to the database first, so that only a
+            # rollback can undo them.
+            db.flush()
+            raise RuntimeError("Database commit failed")
+
+        rollbacks = []
+        real_rollback = db.rollback
+
+        def tracked_rollback():
+            rollbacks.append(True)
+            real_rollback()
+
+        monkeypatch.setattr(
+            vectorization,
+            "generate_passage_embeddings",
+            fake_embeddings,
+        )
+        monkeypatch.setattr(db, "commit", failing_commit)
+        monkeypatch.setattr(db, "rollback", tracked_rollback)
+
+        with pytest.raises(RuntimeError, match="Database commit failed"):
+            vectorization.embed_document_chunks(db, document.id)
+
+        assert rollbacks == [True]
+
+        # Query the same session: without a rollback it would still see
+        # the flushed embeddings inside its open transaction.
+        chunks = db.scalars(
+            select(PaperChunk)
+            .where(PaperChunk.document_id == document.id)
+        ).all()
+
+        assert len(chunks) == 2
+        assert all(chunk.embedding is None for chunk in chunks)
+
+    finally:
+        db.close()
+        engine.dispose()
